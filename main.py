@@ -57,7 +57,7 @@ VERIFY_SUBSCRIPTION_URL = (
     f"{SUPABASE_URL}/functions/v1/verify-subscription"
 )
 
-SUBSCRIPTION_CHECK_INTERVAL_MS = 5 * 60 * 1000
+SUBSCRIPTION_CHECK_INTERVAL_MS = 1 * 60 * 1000
 
 
 # ============================================================
@@ -1003,7 +1003,7 @@ class PrivacyBrowser(QMainWindow):
         )
 
         self.setWindowTitle("Digi Browser")
-        self.setMinimumSize(1400, 700)
+        self.setMinimumSize(300, 300)
 
         self.capture_enabled = False
         self._moving_plus_tab = False
