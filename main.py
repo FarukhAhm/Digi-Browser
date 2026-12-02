@@ -312,8 +312,21 @@ if IS_MACOS:
 
             try:
                 from pynput import keyboard
+                from pynput._util.darwin import keycode_context
 
-                self.listener = keyboard.Listener(
+                with keycode_context() as context:
+                    keyboard_context = context
+
+                class MainThreadLayoutListener(keyboard.Listener):
+
+                    def _run(listener_self):
+                        listener_self._context = keyboard_context
+                        try:
+                            super(keyboard.Listener, listener_self)._run()
+                        finally:
+                            listener_self._context = None
+
+                self.listener = MainThreadLayoutListener(
                     on_press=self.on_press,
                     on_release=self.on_release
                 )
@@ -408,16 +421,61 @@ def set_capture_exclusion(hwnd, enabled):
 
     elif IS_MACOS:
 
-        raise RuntimeError(
-            "macOS does not provide a supported system-wide "
-            "equivalent to Windows Capture Exclusion. "
-            "This feature is Windows-only."
+        from AppKit import (
+            NSApplication,
+            NSWindowSharingNone,
+            NSWindowSharingReadWrite
         )
+
+        windows = NSApplication.sharedApplication().windows()
+        matching_windows = [
+            window
+            for window in windows
+            if window.title() == "Digi Browser"
+        ]
+
+        if not matching_windows:
+            raise RuntimeError(
+                "Could not find the Digi Browser macOS window."
+            )
+
+        sharing_type = (
+            NSWindowSharingNone
+            if enabled
+            else NSWindowSharingReadWrite
+        )
+        for window in matching_windows:
+            window.setSharingType_(sharing_type)
+
+        return True
 
     else:
         raise OSError(
             "Capture Exclusion is not implemented for this OS."
         )
+
+
+def set_macos_dock_hidden(hidden):
+
+    from AppKit import (
+        NSApplication,
+        NSApplicationActivationPolicyAccessory,
+        NSApplicationActivationPolicyRegular
+    )
+
+    app = NSApplication.sharedApplication()
+    policy = (
+        NSApplicationActivationPolicyAccessory
+        if hidden
+        else NSApplicationActivationPolicyRegular
+    )
+
+    if not app.setActivationPolicy_(policy):
+        raise RuntimeError(
+            "macOS could not change Digi Browser's Dock visibility."
+        )
+
+
 # ============================================================
 # SUPABASE LOGIN DIALOG
 # ============================================================
@@ -1003,11 +1061,12 @@ class PrivacyBrowser(QMainWindow):
         )
 
         self.setWindowTitle("Digi Browser")
-        self.setMinimumSize(1400, 700)
+        self.setMinimumSize(300, 300)
 
         self.capture_enabled = False
         self._moving_plus_tab = False
         self._taskbar_hide_pending = False
+        self.dock_hidden = False
 
         # Global hotkey variables
         self.hotkey_registered = False
@@ -1560,10 +1619,29 @@ class PrivacyBrowser(QMainWindow):
         )
 
         self.capture_button = QPushButton(
-            "Capture Exclusion: OFF"
+            (
+                "Capture Exclusion: OFF"
+                if IS_WINDOWS
+                else (
+                    "Capture Exclusion: OFF (best effort)"
+                    if IS_MACOS
+                    else "Capture Exclusion: unavailable"
+                )
+            )
         )
 
         self.capture_button.setCheckable(True)
+        self.capture_button.setEnabled(IS_WINDOWS or IS_MACOS)
+        self.capture_button.setToolTip(
+            "Exclude this browser window from screen capture."
+            if IS_WINDOWS
+            else (
+                "Attempts macOS legacy window-sharing exclusion. "
+                "Current macOS versions may ignore this setting."
+                if IS_MACOS
+                else "Capture exclusion is not implemented for this OS."
+            )
+        )
 
         self.capture_button.clicked.connect(
             self.toggle_capture_exclusion
@@ -1744,12 +1822,48 @@ class PrivacyBrowser(QMainWindow):
 
         self.privacy_menu = QMenu(self)
 
+        if IS_MACOS:
+            self.hide_dock_action = QAction(
+                "Hide Digi Browser from Dock",
+                self
+            )
+            self.hide_dock_action.setCheckable(True)
+            self.hide_dock_action.setToolTip(
+                "Hide the Dock and app-switcher icon. "
+                "Global Command+Shift+B/N shortcuts can restore the window."
+            )
+            self.hide_dock_action.triggered.connect(
+                self.toggle_dock_visibility
+            )
+            self.privacy_menu.addAction(
+                self.hide_dock_action
+            )
+
         self.capture_action = QAction(
-            "Exclude Browser from Screen Capture",
+            (
+                "Exclude Browser from Screen Capture"
+                if IS_WINDOWS
+                else (
+                    "Exclude Browser from Screen Capture (macOS best effort)"
+                    if IS_MACOS
+                    else "Exclude Browser from Screen Capture (unavailable)"
+                )
+            ),
             self
         )
 
         self.capture_action.setCheckable(True)
+        self.capture_action.setEnabled(IS_WINDOWS or IS_MACOS)
+        self.capture_action.setToolTip(
+            "Exclude the browser window from screen capture."
+            if IS_WINDOWS
+            else (
+                "Attempts macOS legacy window-sharing exclusion. "
+                "Current macOS versions may ignore this setting."
+                if IS_MACOS
+                else "Capture exclusion is not implemented for this OS."
+            )
+        )
 
         self.capture_action.triggered.connect(
             self.toggle_capture_exclusion
@@ -1766,6 +1880,24 @@ class PrivacyBrowser(QMainWindow):
         menu_action.setToolTip(
             "Privacy Settings"
         )
+
+    def toggle_dock_visibility(self, hidden):
+
+        try:
+            set_macos_dock_hidden(hidden)
+        except Exception as error:
+            self.hide_dock_action.blockSignals(True)
+            self.hide_dock_action.setChecked(self.dock_hidden)
+            self.hide_dock_action.blockSignals(False)
+            QMessageBox.warning(
+                self,
+                "Dock Icon",
+                "Could not change Digi Browser's Dock visibility.\n"
+                f"{error}"
+            )
+            return
+
+        self.dock_hidden = hidden
 
     def toggle_capture_exclusion(self, enabled):
 
@@ -1786,7 +1918,12 @@ class PrivacyBrowser(QMainWindow):
             self.sync_capture_controls(enabled)
 
             if enabled:
-                print("Capture Exclusion enabled.")
+                print(
+                    "Capture Exclusion enabled."
+                    if IS_WINDOWS
+                    else "macOS Capture Exclusion enabled "
+                         "(best effort; macOS may ignore it)."
+                )
             else:
                 print("Capture Exclusion disabled.")
 
@@ -1835,11 +1972,22 @@ class PrivacyBrowser(QMainWindow):
         self.capture_button.setChecked(enabled)
         self.capture_action.setChecked(enabled)
 
-        self.capture_button.setText(
-            "Capture Exclusion: ON"
-            if enabled
-            else "Capture Exclusion: OFF"
-        )
+        if IS_WINDOWS:
+            self.capture_button.setText(
+                "Capture Exclusion: ON"
+                if enabled
+                else "Capture Exclusion: OFF"
+            )
+        elif IS_MACOS:
+            self.capture_button.setText(
+                "Capture Exclusion: ON (best effort)"
+                if enabled
+                else "Capture Exclusion: OFF (best effort)"
+            )
+        else:
+            self.capture_button.setText(
+                "Capture Exclusion: unavailable"
+            )
 
         self.capture_button.blockSignals(False)
         self.capture_action.blockSignals(False)
@@ -2092,5 +2240,8 @@ if __name__ == "__main__":
     )
 
     browser.showMaximized()
+
+    if IS_MACOS:
+        browser.toggle_dock_visibility(True)
 
     sys.exit(app.exec())
