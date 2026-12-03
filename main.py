@@ -1979,6 +1979,32 @@ class PrivacyBrowser(QMainWindow):
         except Exception as error:
 
             self.capture_enabled = False
+
+            self.sync_capture_controls(False)
+
+            QMessageBox.warning(
+                self,
+                "Capture Exclusion Error",
+                str(error)
+            )
+
+    def apply_capture_exclusion(self):
+
+        if not self.capture_enabled:
+            return
+
+        try:
+
+            set_capture_exclusion(
+                int(self.winId()),
+                True
+            )
+
+            print("Capture Exclusion re-applied.")
+
+        except Exception as error:
+
+            self.capture_enabled = False
             self.sync_capture_controls(False)
 
             QMessageBox.warning(
