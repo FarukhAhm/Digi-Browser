@@ -1055,6 +1055,7 @@ class PrivacyBrowser(QMainWindow):
 
         self.setWindowFlags(
             Qt.WindowType.Window |
+            Qt.WindowType.WindowStaysOnTopHint |
             Qt.WindowType.WindowMinimizeButtonHint |
             Qt.WindowType.WindowMaximizeButtonHint |
             Qt.WindowType.WindowCloseButtonHint
@@ -1604,6 +1605,26 @@ class PrivacyBrowser(QMainWindow):
             self.load_address
         )
 
+        zoom_out = QToolButton()
+        zoom_out.setText("-")
+        zoom_font = zoom_out.font()
+        zoom_font.setPointSize(18)
+        zoom_out.setFont(zoom_font)
+        zoom_out.setFixedSize(32, 32)
+        zoom_out.setToolTip("Zoom out")
+        zoom_out.clicked.connect(
+            lambda: self.change_zoom(-0.1)
+        )
+
+        zoom_in = QToolButton()
+        zoom_in.setText("+")
+        zoom_in.setFont(zoom_font)
+        zoom_in.setFixedSize(32, 32)
+        zoom_in.setToolTip("Zoom in")
+        zoom_in.clicked.connect(
+            lambda: self.change_zoom(0.1)
+        )
+
         bookmark = QToolButton()
         bookmark.setText("☆")
 
@@ -1653,6 +1674,8 @@ class PrivacyBrowser(QMainWindow):
             self.reload_button,
             home,
             self.address_bar,
+            zoom_out,
+            zoom_in,
             bookmark,
             self.capture_button
         ):
@@ -1956,6 +1979,32 @@ class PrivacyBrowser(QMainWindow):
         except Exception as error:
 
             self.capture_enabled = False
+
+            self.sync_capture_controls(False)
+
+            QMessageBox.warning(
+                self,
+                "Capture Exclusion Error",
+                str(error)
+            )
+
+    def apply_capture_exclusion(self):
+
+        if not self.capture_enabled:
+            return
+
+        try:
+
+            set_capture_exclusion(
+                int(self.winId()),
+                True
+            )
+
+            print("Capture Exclusion re-applied.")
+
+        except Exception as error:
+
+            self.capture_enabled = False
             self.sync_capture_controls(False)
 
             QMessageBox.warning(
@@ -2140,6 +2189,18 @@ class PrivacyBrowser(QMainWindow):
         tab = self.current_tab()
 
         return tab.view if tab else None
+
+    def change_zoom(self, amount):
+
+        view = self.current_view()
+
+        if view:
+            view.setZoomFactor(
+                max(
+                    0.25,
+                    min(5.0, view.zoomFactor() + amount)
+                )
+            )
 
     # ========================================================
     # NAVIGATION
