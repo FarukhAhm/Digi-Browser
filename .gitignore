@@ -12,6 +12,8 @@ bookmarks.json
 # Build files
 build/
 dist/
+dmg-staging/
+release/
 *.spec
 
 # Secrets

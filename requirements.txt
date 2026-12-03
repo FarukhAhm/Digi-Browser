@@ -1,2 +1,4 @@
 PySide6
 PySide6-WebEngine
+pyobjc-framework-Cocoa; sys_platform == "darwin"
+pynput; sys_platform == "darwin"
