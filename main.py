@@ -57,7 +57,9 @@ VERIFY_SUBSCRIPTION_URL = (
     f"{SUPABASE_URL}/functions/v1/verify-subscription"
 )
 
-SUBSCRIPTION_CHECK_INTERVAL_MS = 1 * 60 * 1000
+# SUBSCRIPTION_CHECK_INTERVAL_MS = 1 * 60 * 1000
+
+SUBSCRIPTION_CHECK_INTERVAL_MS = 3 * 60 * 60 * 1000
 
 
 # ============================================================
