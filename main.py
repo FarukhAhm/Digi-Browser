@@ -9,7 +9,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import (
     QUrl, Qt, QSize, QTimer, QEvent,
     QAbstractNativeEventFilter, QStandardPaths,
-    QObject, Signal
+    QObject, Signal, QRect
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QTabWidget, QTabBar, QWidget,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import (
     QAction, QKeySequence, QIcon, QPainter, QPainterPath,
-    QPen, QColor
+    QPen, QColor, QPixmap
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import (
@@ -478,6 +478,37 @@ def set_macos_dock_hidden(hidden):
         )
 
 
+def set_macos_fullscreen_behavior():
+
+    from AppKit import (
+        NSApplication,
+        NSWindowCollectionBehaviorCanJoinAllSpaces,
+        NSWindowCollectionBehaviorFullScreenAuxiliary
+    )
+
+    windows = NSApplication.sharedApplication().windows()
+    matching_windows = [
+        window
+        for window in windows
+        if window.title() == "Digi Browser"
+    ]
+
+    if not matching_windows:
+        raise RuntimeError(
+            "Could not find the Digi Browser macOS window."
+        )
+
+    behavior_flags = (
+        NSWindowCollectionBehaviorCanJoinAllSpaces |
+        NSWindowCollectionBehaviorFullScreenAuxiliary
+    )
+
+    for window in matching_windows:
+        window.setCollectionBehavior_(
+            window.collectionBehavior() | behavior_flags
+        )
+
+
 # ============================================================
 # SUPABASE LOGIN DIALOG
 # ============================================================
@@ -726,7 +757,6 @@ class LoadingButton(QToolButton):
         self.setFixedSize(36, 36)
         self.setIconSize(QSize(20, 20))
         self.setEnabled(True)
-        self.setToolTip("Reload")
 
         self.reload_icon = self.style().standardIcon(
             QStyle.StandardPixmap.SP_BrowserReload
@@ -744,7 +774,6 @@ class LoadingButton(QToolButton):
 
         if loading:
             self.setIcon(QIcon())
-            self.setToolTip("Stop loading")
 
             if not self.timer.isActive():
                 self.timer.start()
@@ -752,7 +781,6 @@ class LoadingButton(QToolButton):
         else:
             self.timer.stop()
             self.setIcon(self.reload_icon)
-            self.setToolTip("Reload")
 
         self.update()
 
@@ -919,14 +947,46 @@ class BrowserPage(QWebEnginePage):
 
             origin = permission.origin().toString()
 
-            answer = QMessageBox.question(
-                self.browser,
-                "Microphone Permission",
+            prompt_overlay = QWidget(self.browser)
+            prompt_overlay.setObjectName(
+                "microphonePermissionOverlay"
+            )
+            prompt_overlay.setAttribute(
+                Qt.WidgetAttribute.WA_StyledBackground,
+                True
+            )
+            prompt_overlay.setStyleSheet(
+                "#microphonePermissionOverlay { "
+                "background-color: rgba(0, 0, 0, 100); }"
+            )
+            prompt_overlay.setGeometry(
+                self.browser.rect()
+            )
+            prompt_overlay.raise_()
+
+            prompt = QMessageBox(prompt_overlay)
+            prompt.setWindowFlags(Qt.WindowType.Widget)
+            prompt.setWindowTitle("Microphone Permission")
+            prompt.setIcon(QMessageBox.Icon.Question)
+            prompt.setText(
                 f"{origin} wants to access your microphone.\n\n"
-                "Allow microphone access?",
+                "Allow microphone access?"
+            )
+            prompt.setStandardButtons(
                 QMessageBox.StandardButton.Yes |
                 QMessageBox.StandardButton.No
             )
+
+            prompt.adjustSize()
+            prompt.move(
+                (prompt_overlay.width() - prompt.width()) // 2,
+                (prompt_overlay.height() - prompt.height()) // 2
+            )
+            prompt_overlay.show()
+
+            answer = prompt.exec()
+            prompt_overlay.hide()
+            prompt_overlay.deleteLater()
 
             if answer == QMessageBox.StandardButton.Yes:
                 permission.grant()
@@ -1070,6 +1130,7 @@ class PrivacyBrowser(QMainWindow):
         self._moving_plus_tab = False
         self._taskbar_hide_pending = False
         self.dock_hidden = False
+        self._macos_fullscreen_behavior_attempted = False
 
         # Global hotkey variables
         self.hotkey_registered = False
@@ -1445,12 +1506,34 @@ class PrivacyBrowser(QMainWindow):
 
         super().showEvent(event)
 
+        if (
+            IS_MACOS
+            and not self._macos_fullscreen_behavior_attempted
+        ):
+            self._macos_fullscreen_behavior_attempted = True
+            QTimer.singleShot(
+                0,
+                self.apply_macos_fullscreen_behavior
+            )
+
         self.schedule_taskbar_removal()
 
         if self.capture_enabled:
             QTimer.singleShot(
                 500,
                 self.apply_capture_exclusion
+            )
+
+    def apply_macos_fullscreen_behavior(self):
+
+        try:
+            set_macos_fullscreen_behavior()
+        except (ImportError, RuntimeError) as error:
+            QMessageBox.warning(
+                self,
+                "Window Visibility",
+                "Could not keep Digi Browser above fullscreen windows.\n"
+                f"{error}"
             )
 
     def changeEvent(self, event):
@@ -1541,7 +1624,6 @@ class PrivacyBrowser(QMainWindow):
 
         back.setIconSize(QSize(20, 20))
         back.setFixedSize(32, 32)
-        back.setToolTip("Back")
 
         back.clicked.connect(
             lambda: self.current_view().back()
@@ -1556,7 +1638,6 @@ class PrivacyBrowser(QMainWindow):
 
         forward.setIconSize(QSize(20, 20))
         forward.setFixedSize(32, 32)
-        forward.setToolTip("Forward")
 
         forward.clicked.connect(
             lambda: self.current_view().forward()
@@ -1577,7 +1658,6 @@ class PrivacyBrowser(QMainWindow):
         home.setFont(font)
 
         home.setFixedSize(32, 32)
-        home.setToolTip("Home")
 
         home.clicked.connect(
             lambda: self.navigate(
@@ -1613,7 +1693,6 @@ class PrivacyBrowser(QMainWindow):
         zoom_font.setPointSize(18)
         zoom_out.setFont(zoom_font)
         zoom_out.setFixedSize(32, 32)
-        zoom_out.setToolTip("Zoom out")
         zoom_out.clicked.connect(
             lambda: self.change_zoom(-0.1)
         )
@@ -1622,7 +1701,6 @@ class PrivacyBrowser(QMainWindow):
         zoom_in.setText("+")
         zoom_in.setFont(zoom_font)
         zoom_in.setFixedSize(32, 32)
-        zoom_in.setToolTip("Zoom in")
         zoom_in.clicked.connect(
             lambda: self.change_zoom(0.1)
         )
@@ -1635,10 +1713,21 @@ class PrivacyBrowser(QMainWindow):
         bookmark.setFont(font)
 
         bookmark.setFixedSize(32, 32)
-        bookmark.setToolTip("Bookmark")
 
         bookmark.clicked.connect(
             self.add_bookmark
+        )
+
+        self.screenshot_button = QToolButton()
+        self.screenshot_button.setText("Screenshot")
+        self.screenshot_button.clicked.connect(
+            self.copy_screen_capture
+        )
+
+        self.paste_button = QToolButton()
+        self.paste_button.setText("Paste")
+        self.paste_button.clicked.connect(
+            self.paste_to_page
         )
 
         self.capture_button = QPushButton(
@@ -1655,16 +1744,6 @@ class PrivacyBrowser(QMainWindow):
 
         self.capture_button.setCheckable(True)
         self.capture_button.setEnabled(IS_WINDOWS or IS_MACOS)
-        self.capture_button.setToolTip(
-            "Exclude this browser window from screen capture."
-            if IS_WINDOWS
-            else (
-                "Attempts macOS legacy window-sharing exclusion. "
-                "Current macOS versions may ignore this setting."
-                if IS_MACOS
-                else "Capture exclusion is not implemented for this OS."
-            )
-        )
 
         self.capture_button.clicked.connect(
             self.toggle_capture_exclusion
@@ -1679,6 +1758,8 @@ class PrivacyBrowser(QMainWindow):
             zoom_out,
             zoom_in,
             bookmark,
+            self.screenshot_button,
+            self.paste_button,
             self.capture_button
         ):
             toolbar.addWidget(widget)
@@ -1853,10 +1934,6 @@ class PrivacyBrowser(QMainWindow):
                 self
             )
             self.hide_dock_action.setCheckable(True)
-            self.hide_dock_action.setToolTip(
-                "Hide the Dock and app-switcher icon. "
-                "Global Command+Shift+B/N shortcuts can restore the window."
-            )
             self.hide_dock_action.triggered.connect(
                 self.toggle_dock_visibility
             )
@@ -1879,16 +1956,6 @@ class PrivacyBrowser(QMainWindow):
 
         self.capture_action.setCheckable(True)
         self.capture_action.setEnabled(IS_WINDOWS or IS_MACOS)
-        self.capture_action.setToolTip(
-            "Exclude the browser window from screen capture."
-            if IS_WINDOWS
-            else (
-                "Attempts macOS legacy window-sharing exclusion. "
-                "Current macOS versions may ignore this setting."
-                if IS_MACOS
-                else "Capture exclusion is not implemented for this OS."
-            )
-        )
 
         self.capture_action.triggered.connect(
             self.toggle_capture_exclusion
@@ -1900,10 +1967,6 @@ class PrivacyBrowser(QMainWindow):
 
         menu_action.setMenu(
             self.privacy_menu
-        )
-
-        menu_action.setToolTip(
-            "Privacy Settings"
         )
 
     def toggle_dock_visibility(self, hidden):
@@ -1923,6 +1986,80 @@ class PrivacyBrowser(QMainWindow):
             return
 
         self.dock_hidden = hidden
+
+    def copy_screen_capture(self):
+
+        screens = QApplication.screens()
+
+        if not screens:
+            QMessageBox.warning(
+                self,
+                "Screenshot Error",
+                "No screens are available to capture."
+            )
+            return
+
+        screen_captures = []
+        desktop_geometry = QRect()
+
+        for screen in screens:
+            geometry = screen.geometry()
+            desktop_geometry = (
+                geometry
+                if desktop_geometry.isNull()
+                else desktop_geometry.united(geometry)
+            )
+
+            capture = screen.grabWindow(0)
+
+            if capture.isNull():
+                QMessageBox.warning(
+                    self,
+                    "Screenshot Error",
+                    "Could not capture the screen. Check that Digi Browser "
+                    "has permission to record the screen in your system "
+                    "privacy settings."
+                )
+                return
+
+            screen_captures.append((screen, capture))
+
+        full_screen = QPixmap(desktop_geometry.size())
+        full_screen.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(full_screen)
+
+        if not painter.isActive():
+            QMessageBox.warning(
+                self,
+                "Screenshot Error",
+                "Could not prepare the screenshot."
+            )
+            return
+
+        for screen, capture in screen_captures:
+            position = (
+                screen.geometry().topLeft()
+                - desktop_geometry.topLeft()
+            )
+            painter.drawPixmap(position, capture)
+
+        painter.end()
+        QApplication.clipboard().setPixmap(full_screen)
+        self.statusBar().showMessage(
+            "Full-screen screenshot copied to clipboard.",
+            3000
+        )
+
+    def paste_to_page(self):
+
+        view = self.current_view()
+
+        if view:
+            view.setFocus()
+            view.page().triggerAction(
+                QWebEnginePage.WebAction.Paste
+            )
 
     def toggle_capture_exclusion(self, enabled):
 

@@ -36,22 +36,19 @@ jobs:
           pyinstaller \
             --noconfirm \
             --clean \
-            --windowed \
-            --onedir \
-            --name "Digi Browser" \
-            --osx-bundle-identifier com.digi.browser \
-            --hidden-import=pynput.keyboard \
-            --collect-submodules=pynput \
-            main.py
+            Digi-Browser.spec
+
+      - name: Fix QtWebEngine bundle layout
+        run: bash ./fix_qtwebengine_bundle.sh "dist/Digi-Browser.app"
 
       - name: Verify app bundle
         run: |
-          test -d "dist/Digi Browser.app"
+          test -d "dist/Digi-Browser.app"
           echo "Digi Browser.app created successfully"
 
       - name: Upload macOS App
         uses: actions/upload-artifact@v4
         with:
           name: Digi-Browser-macOS-${{ matrix.arch }}
-          path: dist/Digi Browser.app
+          path: dist/Digi-Browser.app
           if-no-files-found: error

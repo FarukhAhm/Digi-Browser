@@ -15,6 +15,7 @@ dist/
 dmg-staging/
 release/
 *.spec
+!Digi-Browser.spec
 
 # Secrets
 .env
